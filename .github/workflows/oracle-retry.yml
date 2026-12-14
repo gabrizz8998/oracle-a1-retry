@@ -6,109 +6,15 @@ on:
   schedule:
     - cron: '2-59/5 * * * *'
 
-permissions:
-  contents: read
-  actions: write
-
-concurrency:
-  group: oracle-stack-retry
-  cancel-in-progress: false
-
 jobs:
-  retry-oracle:
+  test-schedule:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    env:
-      OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
-      OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
-      OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
-      OCI_REGION: ${{ secrets.OCI_REGION }}
-      OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
-      OCI_STACK_OCID: ${{ secrets.OCI_STACK_OCID }}
-      GH_TOKEN: ${{ github.token }}
 
     steps:
-      - name: Install OCI CLI
-        run: pip install oci-cli
-
-      - name: Configure Oracle credentials
+      - name: Test automatic execution
         run: |
-          mkdir -p ~/.oci
-          chmod 700 ~/.oci
-
-          printf '%s\n' "$OCI_PRIVATE_KEY" > ~/.oci/oci_api_key.pem
-          chmod 600 ~/.oci/oci_api_key.pem
-
-          cat > ~/.oci/config <<EOF
-          [DEFAULT]
-          user=$OCI_USER_OCID
-          fingerprint=$OCI_FINGERPRINT
-          tenancy=$OCI_TENANCY_OCID
-          region=$OCI_REGION
-          key_file=$HOME/.oci/oci_api_key.pem
-          EOF
-
-          chmod 600 ~/.oci/config
-
-      - name: Check stack and retry
-        run: |
-          set -euo pipefail
-
-          JOBS=$(oci resource-manager job list \
-            --stack-id "$OCI_STACK_OCID" \
-            --all \
-            --sort-by TIMECREATED \
-            --sort-order DESC)
-
-          ACTIVE=$(echo "$JOBS" | jq '[.data[] |
-            select(."lifecycle-state" == "IN_PROGRESS"
-            or ."lifecycle-state" == "ACCEPTED"
-            or ."lifecycle-state" == "CANCELING")] | length')
-
-          if [ "$ACTIVE" -gt 0 ]; then
-            echo "There is already a job running."
-            exit 0
-          fi
-
-          LAST=$(echo "$JOBS" | jq -c \
-            '[.data[] | select(.operation == "APPLY")][0]')
-
-          STATUS=$(echo "$LAST" | jq -r '."lifecycle-state" // "NONE"')
-          JOB_ID=$(echo "$LAST" | jq -r '.id // empty')
-
-          echo "Last Apply status: $STATUS"
-
-          if [ "$STATUS" = "SUCCEEDED" ]; then
-            echo "Stack deployed successfully."
-
-            gh workflow disable oracle-retry.yml \
-              --repo "$GITHUB_REPOSITORY"
-
-            exit 0
-          fi
-
-          if [ "$STATUS" = "FAILED" ]; then
-            LOGS=$(oci resource-manager job get-job-logs \
-              --job-id "$JOB_ID" --all)
-
-            if ! echo "$LOGS" | grep -Eiq \
-              'out of (host )?capacity|insufficient (host )?capacity|capacity.*unavailable'; then
-              echo "::error::Failure is not a recognized capacity error."
-
-              gh workflow disable oracle-retry.yml \
-                --repo "$GITHUB_REPOSITORY"
-
-              exit 1
-            fi
-          elif [ "$STATUS" != "NONE" ]; then
-            echo "::error::Unexpected Apply status."
-            exit 1
-          fi
-
-          echo "Starting new Apply job..."
-
-          oci resource-manager job create-apply-job \
-            --stack-id "$OCI_STACK_OCID" \
-            --execution-plan-strategy AUTO_APPROVED \
-            --display-name "GitHub-Automatic-Retry"
+          echo "Workflow ejecutado correctamente"
+          echo "Fecha y hora UTC:"
+          date -u
+          echo "Tipo de evento: ${{ github.event_name }}"
+          echo "Numero de ejecucion: ${{ github.run_number }}"
